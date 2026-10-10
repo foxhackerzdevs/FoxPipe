@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-FoxPipe v2.1.0 - Secure • Simple • Reliable Data Streaming
+FoxPipe v2.1.1 - Secure • Simple • Reliable Data Streaming
 
 v2.0: replaces the v1 password-hash handshake (vulnerable to offline
 dictionary attacks, no forward secrecy) with SPAKE2 PAKE + ephemeral
@@ -35,7 +35,7 @@ except ImportError:
 CHUNK_SIZE = 65536
 MAGIC = b"FOXPIPE"
 VERSION = 2
-TOOL_VERSION = "2.1.0"
+TOOL_VERSION = "2.1.1"
 
 FLAG_COMPRESS = 0b00000001
 

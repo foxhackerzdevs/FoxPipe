@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.1]
+
+Documentation release. No protocol or functional changes; wire-compatible with 2.1.0 and 2.0.x. Published so the corrected README appears on PyPI, which only refreshes a project's description when a new version is uploaded.
+
+### Fixed
+- README: the `## ⚠️ Safety Measures` heading had been dropped when the Handshake Flow section was added, leaving its bullet list (chunk size, timeouts, decompression guard, transfer limit) orphaned under "Handshake Flow". Heading restored.
+- `TOOL_VERSION` and the module docstring header now read `2.1.1`, so `foxpipe --version` matches the installed package.
+
+### Docs
+- Added a Benchmarks section with measured loopback results (256 MiB, median of 5 runs): about 370–440 MiB/s with `--no-compress` versus about 32–70 MiB/s with zlib on, so compression, not encryption, is the throughput limit. Caveats are stated alongside the numbers: loopback measures CPU cost rather than a real network, and run-to-run noise is roughly 15%.
+
+### Added (repository only)
+- `benchmarks/bench.py` — reproducible loopback benchmark that verifies byte-exact integrity on every run. Not part of the installed package.
+
+---
+
 ## [2.1.0]
 
 ### Added
@@ -51,6 +67,7 @@ Major release: replaces the v1 handshake entirely. **Not wire-compatible with v1
 ### Notes
 - The random `session_id` sent on the wire is retained but is no longer cryptographically load-bearing — every connection already gets a fresh, unique session key from the PAKE + X25519 exchange. Kept as informational metadata only.
 
+[2.1.1]: https://github.com/foxhackerzdevs/FoxPipe/releases/tag/v2.1.1
 [2.1.0]: https://github.com/foxhackerzdevs/FoxPipe/releases/tag/v2.1.0
 [2.0.1]: https://github.com/foxhackerzdevs/FoxPipe/releases/tag/v2.0.1
 [2.0.0]: https://github.com/foxhackerzdevs/FoxPipe/releases/tag/v2.0.0

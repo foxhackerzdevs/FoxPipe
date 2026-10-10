@@ -1,4 +1,4 @@
-## 🦊 FoxPipe v2.1.0
+## 🦊 FoxPipe v2.1.1
 
 **Secure • Simple • Reliable Data Streaming**
 
@@ -162,6 +162,8 @@ Every step above is exactly what **Security Model (v2.0)** describes — this is
 
 ---
 
+## ⚠️ Safety Measures
+
 * **Max Chunk Size:** 10 MB
 * **Session Timeout:** 300 seconds (idle)
 * **Connection Timeout:** 15 seconds
@@ -194,6 +196,35 @@ foxpipe receive 9000 --public > file.txt
 foxpipe send <IP> 9000 --file file.txt
 # Password:
 ```
+
+---
+
+## 📊 Benchmarks
+
+`benchmarks/bench.py` runs a real sender and receiver over loopback, checks on every run that the received bytes are identical to what was sent, and prints a table. To reproduce:
+
+```bash
+python3 benchmarks/bench.py --size-mib 256 --runs 5
+```
+
+Measured on an AMD64 Family 25 Model 80 CPU (8 logical CPUs), Windows 11, Python 3.14.3, FoxPipe 2.1.0, 256 MiB payload, median of 5 runs:
+
+| Payload | Mode | zlib ratio | Time (s) | Throughput (MiB/s) |
+|---|---|---|---|---|
+| log-like text | zlib on | 5.2x | 3.67 | 69.7 |
+| log-like text | `--no-compress` | 5.2x | 0.59 | 435.9 |
+| random bytes | zlib on | 1.0x | 8.07 | 31.7 |
+| random bytes | `--no-compress` | 1.0x | 0.69 | 372.8 |
+
+Each time includes a fixed cost of about 0.24 s per transfer (interpreter start, SPAKE2 handshake, shutdown).
+
+How to read this:
+
+- Loopback has no network, so this measures FoxPipe's own CPU cost. It is a ceiling, not a prediction of LAN or internet speed.
+- Compression is the bottleneck, not encryption. Without it FoxPipe moves roughly 370–440 MiB/s (about 3–3.7 Gbit/s) here; with zlib on it tops out near 70 MiB/s on compressible text and 32 MiB/s on incompressible data, below what a gigabit link can carry (about 119 MiB/s).
+- Rule of thumb derived from these numbers, assuming the link is the only other bottleneck: above roughly 0.5 Gbit/s, `--no-compress` is faster even for compressible data. On slower links, compression wins on compressible data because it puts about 5x less on the wire. For already-compressed data it never helps.
+- The two `--no-compress` rows do identical work yet differ by about 15%, so treat the figures as good to roughly ±15%.
+- These are one machine's results. Sender and receiver share its cores, so core count matters. Run the script on yours.
 
 ---
 

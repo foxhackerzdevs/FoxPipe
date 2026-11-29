@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [3.0.0]
+
+**Security release. Not wire-compatible with 2.x:** both sides must upgrade. A 2.x sender talking to a 3.x receiver (or the reverse) fails cleanly; the 3.x receiver reports the peer's protocol version and keeps listening.
+
+### Security
+- **Truncation is now detected.** The end of the stream used to be a plaintext zero-length frame that anyone in the network path could inject, making the receiver print "Done" and exit 0 with a partial file. The end is now an authenticated final frame; a receiver that does not see it exits with an error.
+- **Dropped, reordered and replayed chunks are now detected.** Each chunk was authenticated on its own, but its nonce was read from the wire and its position was never checked. In `--no-compress` mode such tampering was accepted silently (exit 0, corrupted output); in compressed mode it was caught only incidentally by zlib. Nonces are now counters tracked by the receiver and no longer sent.
+- **The header is authenticated.** The compression flag, version and session id were sent in the clear and not bound to anything: clearing the flag on a compressed transfer made the receiver write the raw compressed bytes and exit 0. The header is now part of the HKDF key derivation, so changing it fails the handshake.
+- Protocol labels moved to `v3` for domain separation from 2.x keys.
+
+### Fixed
+- **A stray connection no longer kills the receiver.** A single junk connection (port scan, health check, wrong protocol) made the receiver exit and the real sender get "connection refused". Strays, silent peers and wrong-version peers are now reported and ignored. A failed authentication is still fatal, deliberately: the receiver does not hand out repeated password guesses.
+- Authentication failures of a frame now report "Frame authentication failed (…)" instead of an empty message.
+- A compressed transfer whose zlib stream is incomplete is now an error.
+
+### Added
+- A test suite (`tests/`, `python -m unittest discover -s tests`): round trips of every input shape in both modes, authentication, stray connections, the receiver's size/decompression/transfer limits, the protocol primitives, an in-path attacker, and consistency checks of the version strings and docs.
+- GitHub Actions workflow running the suite on Python 3.8 to 3.13.
+
+### Changed
+- Frames are 12 bytes smaller (the nonce is no longer sent) and carry one authenticated type byte.
+
+---
+
 ## [2.1.1]
 
 Documentation release. No protocol or functional changes; wire-compatible with 2.1.0 and 2.0.x. Published so the corrected README appears on PyPI, which only refreshes a project's description when a new version is uploaded.

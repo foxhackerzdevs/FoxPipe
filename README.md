@@ -1,4 +1,4 @@
-## 🦊 FoxPipe v2.1.1
+## 🦊 FoxPipe v3.0.0
 
 **Secure • Simple • Reliable Data Streaming**
 
@@ -6,6 +6,8 @@ FoxPipe is a minimalist CLI tool for **end-to-end encrypted, optionally compress
 
 **More about me / other projects:** [abhrankan.netlify.app](https://abhrankan.netlify.app)
 
+> **v3.0** authenticates the *structure* of the stream, not just each chunk: truncation, dropped, reordered or replayed chunks, and a tampered compression flag are all detected and fail loudly. v3 is **not wire-compatible with v2** — both sides must be on v3 (see the [changelog](CHANGELOG.md) for details).
+>
 > **v2.0** replaces the v1 handshake (a password-derived key sent implicitly over the wire) with a **PAKE-based** handshake providing forward secrecy. v2 is **not wire-compatible with v1** — both sides must be on v2. A version mismatch fails cleanly with an explicit error rather than silently downgrading.
 
 ---
@@ -115,17 +117,19 @@ foxpipe send 1.2.3.4 9000 --password-file pw.txt --file backup.sql
 
 ---
 
-## 🔒 Security Model (v2.0)
+## 🔒 Security Model (v3.0)
 
 * **Handshake:** SPAKE2 password-authenticated key exchange (symmetric, via the `spake2` library) — proves both sides know the shared password **without ever sending the password, or anything derived from it alone, over the wire**
 * **Forward Secrecy:** an ephemeral X25519 key pair is generated fresh for every connection; the PAKE output and the X25519 shared secret are combined via **HKDF-SHA256** to derive the session key. A future password leak cannot decrypt previously captured sessions.
 * **Key Confirmation:** before any data streams, each side sends `HMAC-SHA256(K_confirm, direction_label)` and verifies the peer's tag (constant-time comparison). A wrong password is caught **at the handshake**, with zero bytes streamed — not discovered later via a failed AES-GCM decrypt.
 * **Encryption:** AES-256-GCM (authenticated encryption per chunk), keyed from the handshake's derived `K_payload`
-* **Integrity & Authenticity:** provided by AES-GCM (AEAD) for data, and by the handshake's HMAC confirmation step for the session key itself
+* **Header binding:** the clear-text header (magic, version, **compression flag**, session id) is mixed into the HKDF key derivation, so a peer in the middle who changes any of it ends up with different keys and the handshake fails — before any data is streamed
+* **Stream integrity:** each chunk's nonce is its position in the stream, tracked by the receiver and never sent, so a chunk that is dropped, reordered or replayed does not authenticate. The end of the stream is itself an authenticated final chunk, so cutting the stream short is detected. A receiver that does not see the authenticated end exits with an error; it never reports a truncated transfer as complete
+* **Integrity & Authenticity:** provided by AES-GCM (AEAD) for data, by the counter nonces and final chunk for the stream as a whole, and by the handshake's HMAC confirmation step for the session key itself
 
 > v1's Scrypt-derived-key handshake is gone. It was vulnerable to offline dictionary attacks (the salt was sent in cleartext, and the same static password-derived key both authenticated *and* encrypted every session — no forward secrecy). v2's PAKE handshake closes both gaps.
 >
-> The random `session_id` is still sent on the wire but is no longer cryptographically load-bearing — every connection already gets a fresh, unique session key from the PAKE + X25519 exchange, which supersedes what session-ID binding was doing in v1. It's kept as informational metadata only.
+> The random `session_id` is sent on the wire and, since v3, is part of the header that is bound into the key derivation (as are the version and the compression flag). It is not secret; binding it simply means that nothing in the clear-text header can be altered in transit without the handshake failing.
 
 ---
 
@@ -155,10 +159,11 @@ sequenceDiagram
     Note over S,R: Constant-time verify.<br/>Wrong password fails here — zero bytes streamed.
 
     Note over S,R: 5. Encrypted Stream
-    S->>R: AES-256-GCM chunks (K_payload, counter-based nonce per chunk)
+    S->>R: AES-256-GCM chunks (K_payload, nonce = chunk position, not sent)
+    S->>R: Authenticated final chunk (end of stream)
 ```
 
-Every step above is exactly what **Security Model (v2.0)** describes — this is just the same protocol laid out as a sequence rather than prose, to make the "no plaintext password, no data before confirmation" property easier to verify at a glance.
+Every step above is exactly what **Security Model (v3.0)** describes — this is just the same protocol laid out as a sequence rather than prose, to make the "no plaintext password, no data before confirmation" property easier to verify at a glance.
 
 ---
 
@@ -170,13 +175,14 @@ Every step above is exactly what **Security Model (v2.0)** describes — this is
 * **Safe Streaming Decompression:** Protects against zip-bomb style attacks
 * **DoS Protection:** Receiver enforces a global transfer limit (default **5GB**). 
   Adjust using `--limit` (e.g., `--limit 100` for 100GB).
+* **Stray connections:** a probe, a silent peer, or a peer on another protocol version is reported and ignored; the receiver keeps listening. A *failed authentication* still ends the receiver, so it never hands out repeated password guesses.
 
 ---
 
 ## 🧠 Design Notes
 
 * Uses **streaming compression (single zlib stream)**
-* Uses a **deterministic, per-session counter nonce** (0, 1, 2, ... per chunk, 12 bytes, big-endian) rather than a random one — since the session key is already fresh per connection (see Forward Secrecy above), a counter gives *guaranteed* nonce uniqueness under that key instead of relying on the (already very large) birthday bound for random 96-bit nonces. The nonce is still sent on the wire per chunk, so this doesn't change the wire format.
+* Uses a **deterministic, per-session counter nonce** (0, 1, 2, ... per chunk, 12 bytes, big-endian) rather than a random one — since the session key is already fresh per connection (see Forward Secrecy above), a counter gives *guaranteed* nonce uniqueness under that key instead of relying on the (already very large) birthday bound for random 96-bit nonces. Since v3 the nonce is not sent at all: the receiver counts chunks itself, which is what makes a dropped, reordered or replayed chunk fail to authenticate (and saves 12 bytes per chunk).
 * Uses **SPAKE2 (symmetric) + ephemeral X25519 + HKDF-SHA256** for session key derivation
 * Uses **constant-time comparison** for the handshake's key-confirmation HMAC
 * Avoids buffering entire files → supports large transfers
@@ -230,11 +236,22 @@ How to read this:
 
 ## ⚠️ Limitations
 
-* Single connection only
+* Single connection only (one authenticated session, then the receiver exits)
 * No resume support
 * No file metadata (name/size handled externally)
 
 ---
+
+---
+
+## 🧪 Testing
+
+```bash
+pip install -r requirements.txt
+python -m unittest discover -s tests
+```
+
+The suite runs the real CLI over loopback and includes a network attacker that tampers with, truncates, drops, reorders and replays the encrypted stream (without any key) and checks that every one of those is rejected and that wrong bytes are never written. It needs no network access and takes about 15 seconds.
 
 ## 🦊 Philosophy
 
